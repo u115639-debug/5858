@@ -173,200 +173,36 @@ const CommonBase = (() => {
   }
 
   /* 5. 統一互動聊天室 */
-  function renderChat() {
-    const root = document.getElementById("chat-root");
-    if (!root) return;
-    root.innerHTML = `
-      <div class="chat-drawer" id="chatDrawer">
-        <div class="chat-header">
-          <span>💬 統一聊天室</span>
-          <button class="modal-close" style="font-size:1.1rem;" onclick="CommonBase.toggleChat()">−</button>
-        </div>
-        <div class="chat-messages" id="chatMessages"></div>
-        <div class="chat-quick">
-          <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="CommonBase.sendChat('你好！')">你好！</button>
-          <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="CommonBase.sendChat('打得不錯！')">打得不錯！</button>
-          <button class="btn btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick="CommonBase.sendChat('謝謝指教')">謝謝指教</button>
-        </div>
-        <div class="chat-input-row">
-          <input id="chatInput" placeholder="輸入訊息..." onkeydown="if(event.key==='Enter') CommonBase.sendChat()" />
-          <button class="btn btn-gold" style="padding:6px 10px;" onclick="CommonBase.sendChat()">送出</button>
-        </div>
-      </div>
-      <button class="btn btn-gold chat-toggle-btn" onclick="CommonBase.toggleChat()">💬 聊天室</button>
-    `;
-    renderMessages();
-  }
-
-  function renderMessages() {
-    const box = document.getElementById("chatMessages");
-    if (!box) return;
-    box.innerHTML = state.messages
-      .map(m => `<div class="chat-msg ${m.self ? "self" : ""}"><strong>${m.sender}：</strong>${m.text}</div>`)
-      .join("");
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function toggleChat() {
-    playBeep(560);
-    document.getElementById("chatDrawer").classList.toggle("open");
-  }
-
-  function addChatMessage(sender, text, self) {
-    state.messages.push({ sender, text, self });
-    if (state.messages.length > 50) state.messages.shift();
-    saveState();
-    renderMessages();
-  }
-
-  function sendChat(quickText) {
-    const input = document.getElementById("chatInput");
-    const text = (quickText ?? input.value).trim();
-    if (!text) return;
-    addChatMessage(state.user.name, text, true);
-    if (!quickText) input.value = "";
-    playBeep(640);
-
-    // 模擬 AI 回應
-    setTimeout(() => {
-      addChatMessage("AI 小幫手", `收到：「${text}」`, false);
-    }, 500);
-  }
-
-  /* 初始化 */
-  document.addEventListener("DOMContentLoaded", () => {
-    renderTopbar();
-    renderChat();
-  });
-
-  return {
-    toggleSound,
-    openMatchModal,
-    startGame,
-    joinRoom,
-    openAuthModal,
-    login,
-    logout,
-    openRulesModal,
-    toggleHints,
-    toggleChat,
-    sendChat,
-    closeModal
-  };
-})();
-// ===== Socket.IO 即時連線擴充模組 =====
-(function initRealtimeBase() {
-  let socket = null;
-  let onlineCount = 1;
-  let currentRoom = null;
-
-  function loadSocketScript(callback) {
-    if (window.io) {
-      callback();
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "/socket.io/socket.io.js";
-    script.onload = callback;
-    script.onerror = () => console.warn("Socket.IO 客戶端載入失敗，請確認 server.js 已更新。");
-    document.head.appendChild(script);
-  }
-
-  function getPlayerName() {
-    try {
-      const saved = localStorage.getItem("gh_player_name");
-      if (saved) return saved;
-    } catch (e) {}
-    return "玩家" + Math.floor(100 + Math.random() * 900);
-  }
-
-  function ensureChatPanel() {
-    if (document.getElementById("rt-chat-panel")) return;
-    const panel = document.createElement("div");
-    panel.id = "rt-chat-panel";
-    panel.style.cssText = `
-      position: fixed;
-      right: 20px;
-      bottom: 80px;
-      width: 310px;
-      max-width: calc(100vw - 40px);
-      height: 380px;
-      background: rgba(11, 36, 25, 0.96);
-      border: 1px solid var(--border-gold, rgba(212, 175, 55, 0.45));
-      border-radius: 14px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-      display: none;
-      flex-direction: column;
-      overflow: hidden;
-      z-index: 9999;
-      backdrop-filter: blur(10px);
-      color: #f5f5f0;
-      font-family: inherit;
-    `;
-    panel.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:rgba(212,175,55,0.14); border-bottom:1px solid rgba(212,175,55,0.3);">
-        <div style="font-weight:700; color:#f0d878;">💬 全站即時聊天室</div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span id="rt-online-badge" style="font-size:0.8rem; color:#4ade80;">● 1 人在線</span>
-          <button id="rt-chat-close" style="background:none; border:none; color:#f5f5f0; font-size:1.1rem; cursor:pointer;">✕</button>
-        </div>
-      </div>
-      <div id="rt-chat-messages" style="flex:1; padding:10px 12px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; font-size:0.9rem;"></div>
-      <div style="display:flex; gap:6px; padding:10px; border-top:1px solid rgba(212,175,55,0.25);">
-        <input id="rt-chat-input" type="text" placeholder="輸入訊息..." maxlength="200"
-          style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid rgba(212,175,55,0.4); background:rgba(0,0,0,0.25); color:#fff; outline:none;" />
-        <button id="rt-chat-send" class="btn btn-gold" style="padding:6px 12px; font-size:0.88rem;">送出</button>
-      </div>
-    `;
-    document.body.appendChild(panel);
-
-    document.getElementById("rt-chat-close").onclick = () => {
-      panel.style.display = "none";
-    };
-
-    const sendMsg = () => {
-      const input = document.getElementById("rt-chat-input");
-      const text = input.value.trim();
-      if (!text || !socket) return;
-      socket.emit("chat_message", { name: getPlayerName(), text });
-      input.value = "";
-    };
-
-    document.getElementById("rt-chat-send").onclick = sendMsg;
-    document.getElementById("rt-chat-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") sendMsg();
-    });
-  }
-
-  function appendMessage(msg) {
-    const box = document.getElementById("rt-chat-messages");
-    if (!box) return;
-    const item = document.createElement("div");
-    item.style.cssText = "background:rgba(255,255,255,0.06); padding:6px 10px; border-radius:8px; line-height:1.4;";
-    item.innerHTML = `
-      <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#f0d878; margin-bottom:2px;">
-        <span>${msg.name}</span>
-        <span style="opacity:0.7;">${msg.time || ""}</span>
-      </div>
-      <div style="word-break:break-word;">${msg.text}</div>
-    `;
-    box.appendChild(item);
-    box.scrollTop = box.scrollHeight;
-  }
-
-function hookFloatingChatButton() {
+ function hookFloatingChatButton() {
+    // 隱藏舊的聊天室區塊，避免兩個視窗重疊
     const oldChat = document.getElementById("chat-root");
     if (oldChat) oldChat.style.display = "none";
 
-    document.addEventListener("click", (e) => {
-      const btn = e.target.closest("button, a");
-      if (!btn) return;
-      if (btn.textContent && btn.textContent.includes("聊天室") && btn.id !== "rt-chat-close") {
-        e.preventDefault();
-        e.stopPropagation();
+    // 建立新的右下角浮動聊天室按鈕
+    if (!document.getElementById("rt-chat-fab")) {
+      const fab = document.createElement("button");
+      fab.id = "rt-chat-fab";
+      fab.textContent = "💬 聊天室";
+      fab.style.cssText = `
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 10000;
+        padding: 10px 18px;
+        border-radius: 999px;
+        border: 1px solid rgba(212, 175, 55, 0.7);
+        background: linear-gradient(135deg, #d4af37, #f0d878);
+        color: #0b2419;
+        font-weight: 700;
+        font-size: 0.95rem;
+        cursor: pointer;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      `;
+      fab.onclick = () => {
         ensureChatPanel();
         const panel = document.getElementById("rt-chat-panel");
         panel.style.display = panel.style.display === "flex" ? "none" : "flex";
-      }
-    }, true);
+      };
+      document.body.appendChild(fab);
+    }
   }
