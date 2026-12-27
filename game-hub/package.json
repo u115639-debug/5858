@@ -1,12 +1,13 @@
 {
   "name": "game-hub",
   "version": "1.0.0",
-  "description": "GameHub 遊戲總大廳與共用資信平台",
+  "description": "GameHub 共用資信遊戲總大廳",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.19.2"
+    "express": "^4.18.2",
+    "socket.io": "^4.7.5"
   }
 }
