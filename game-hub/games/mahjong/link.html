@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>麻將連連看 · 經典麻將館</title>
+  <link rel="stylesheet" href="../../css/common.css" />
+  <style>
+    .game-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-bottom: 20px;
+    }
+
+    .game-stats {
+      display: flex;
+      gap: 18px;
+      font-size: 0.95rem;
+      color: var(--gold-light);
+      font-weight: 600;
+    }
+
+    .game-stats span b {
+      color: var(--text-main);
+    }
+
+    .board-wrapper {
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(11, 36, 25, 0.7);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    .link-board-wrap {
+      position: relative;
+      display: inline-block;
+    }
+
+    .link-grid {
+      display: grid;
+      grid-template-columns: repeat(10, 52px);
+      grid-template-rows: repeat(6, 68px);
+      gap: 6px;
+      padding: 10px;
+    }
+
+    .link-cell {
+      width: 52px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .link-tile {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(145deg, #fffdf5, #e8e0cc);
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.1rem;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      border: 1px solid #c9be9f;
+      box-shadow: -2px 3px 0 #1b4d38, -3px 5px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+
+    .link-tile:hover {
+      transform: translateY(-2px);
+    }
+
+    .link-tile.selected {
+      transform: translateY(-4px);
+      outline: 3px solid var(--gold-light);
+      box-shadow: 0 0 14px rgba(240, 216, 120, 0.85), -2px 4px 0 #1b4d38;
+    }
+
+    .link-tile.hinted {
+      outline: 3px solid #4ade80;
+      animation: pulse 0.7s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+
+    .tile-red { color: #c82333; }
+    .tile-green { color: #198754; }
+    .tile-blue { color: #0d6efd; }
+    .tile-dark { color: #222; }
+
+    #lineCanvas {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .status-banner {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--gold-light);
+    }
+
+    .status-banner h2 {
+      font-size: 2rem;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="mj-container">
+    <div style="margin-bottom: 16px;">
+      <a href="./index.html" class="btn btn-outline" style="text-decoration: none; display: inline-block;">
+        ← 返回經典麻將館
+      </a>
+    </div>
+
+    <div class="game-toolbar">
+      <div class="game-stats">
+        <span>剩餘牌數：<b id="remainCount">0</b></span>
+        <span>剩餘時間：<b id="timer">03:00</b></span>
+        <span>消除對數：<b id="matchCount">0</b></span>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="btn btn-outline" onclick="LinkGame.hint()">💡 提示</button>
+        <button class="btn btn-outline" onclick="LinkGame.shuffleRemaining()">🔀 重新洗牌</button>
+        <button class="btn btn-gold" onclick="LinkGame.init()">🔄 新的一局</button>
+      </div>
+    </div>
+
+    <div class="board-wrapper">
+      <div class="link-board-wrap" id="boardWrap">
+        <canvas id="lineCanvas"></canvas>
+        <div id="grid" class="link-grid"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="chat-root"></div>
+
+  <script src="../../js/common.js"></script>
+  <script>
+    const LinkGame = (() => {
+      const ROWS = 6;
+      const COLS = 10;
+      const CELL_W = 52;
+      const CELL_H = 68;
+      const GAP = 6;
+      const PAD = 10;
+
+      const TILE_TYPES = [
+        { char: "🀇", cls: "tile-red" }, { char: "🀈", cls: "tile-red" }, { char: "🀉", cls: "tile-red" },
+        { char: "🀊", cls: "tile-red" }, { char: "🀋", cls: "tile-red" },
+        { char: "🀐", cls: "tile-green" }, { char: "🀑", cls: "tile-green" }, { char: "🀒", cls: "tile-green" },
+        { char: "🀙", cls: "tile-blue" }, { char: "🀚", cls: "tile-blue" }, { char: "🀛", cls: "tile-blue" },
+        { char: "🀀", cls: "tile-dark" }, { char: "🀁", cls: "tile-dark" },
+        { char: "🀄", cls: "tile-red" }, { char: "🀅", cls: "tile-green" }
+      ];
+
+      // board[r][c] 使用 1..ROWS, 1..COLS；外圈 0 與 ROWS+1/COLS+1 留空方便繞外圍連線
+      let board = [];
+      let selected = null;
+      let matchCount = 0;
+      let timeLeft = 180;
+      let timerId = null;
+      let busy = false;
+
+      function shuffle(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function init() {
+        clearInterval(timerId);
+        timeLeft = 180;
+        matchCount = 0;
+        selected = null;
+        busy = false;
+        updateTimerText();
+
+        const totalCells = ROWS * COLS; // 60 張 = 30 對
+        const deck = [];
+        for (let i = 0; i < totalCells / 2; i++) {
+          const t = TILE_TYPES[i % TILE_TYPES.length];
+          deck.push(t, t);
+        }
+        const shuffled = shuffle(deck);
+
+        board = Array.from({ length: ROWS + 2 }, () => Array(COLS + 2).fill(null));
+        let idx = 0;
+        for (let r = 1; r <= ROWS; r++) {
+          for (let c = 1; c <= COLS; c++) {
+            board[r][c] = shuffled[idx++];
+          }
+        }
+
+        resizeCanvas();
+        clearCanvas();
+
+        timerId = setInterval(() => {
+          timeLeft--;
+          updateTimerText();
+          if (timeLeft <= 0) {
+            clearInterval(timerId);
+            showEnd("⏰ 時間到！", `本次成功消除 ${matchCount} 對麻將牌，再試一次吧！`);
+          }
+        }, 1000);
+
+        render();
+      }
+
+      function resizeCanvas() {
+        const canvas = document.getElementById("lineCanvas");
+        canvas.width = COLS * CELL_W + (COLS - 1) * GAP + PAD * 2;
+        canvas.height = ROWS * CELL_H + (ROWS - 1) * GAP + PAD * 2;
+      }
+
+      function clearCanvas() {
+        const canvas = document.getElementById("lineCanvas");
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      function cellCenter(r, c) {
+        const x = PAD + (c - 1) * (CELL_W + GAP) + CELL_W / 2;
+        const y = PAD + (r - 1) * (CELL_H + GAP) + CELL_H / 2;
+        return { x, y };
+      }
+
+      function drawPath(points) {
+        const canvas = document.getElementById("lineCanvas");
+        const ctx = canvas.getContext("2d");
+        clearCanvas();
+        ctx.strokeStyle = "#f0d878";
+        ctx.lineWidth = 4;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.shadowColor = "rgba(240, 216, 120, 0.9)";
+        ctx.shadowBlur = 10;
+
+        ctx.beginPath();
+        points.forEach((pt, idx) => {
+          const { x, y } = cellCenter(pt.r, pt.c);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+
+      function updateTimerText() {
+        const m = String(Math.floor(timeLeft / 60)).padStart(2, "0");
+        const s = String(timeLeft % 60).padStart(2, "0");
+        document.getElementById("timer").textContent = `${m}:${s}`;
+      }
+
+      function countRemaining() {
+        let count = 0;
+        for (let r = 1; r <= ROWS; r++) {
+          for (let c = 1; c <= COLS; c++) {
+            if (board[r][c]) count++;
+          }
+        }
+        return count;
+      }
+
+      function isClearLine(r1, c1, r2, c2) {
+        if (r1 === r2) {
+          const minC = Math.min(c1, c2);
+          const maxC = Math.max(c1, c2);
+          for (let c = minC + 1; c < maxC; c++) {
+            if (board[r1][c] !== null) return false;
+          }
+          return true;
+        }
+        if (c1 === c2) {
+          const minR = Math.min(r1, r2);
+          const maxR = Math.max(r1, r2);
+          for (let r = minR + 1; r < maxR; r++) {
+            if (board[r][c1] !== null) return false;
+          }
+          return true;
+        }
+        return false;
+      }
+
+      // 回傳轉折路徑點陣列，若無法在 2 次轉折內連通則回傳 null
+      function findPath(r1, c1, r2, c2) {
+        if (r1 === r2 && c1 === c2) return null;
+        if (!board[r1][c1] || !board[r2][c2]) return null;
+        if (board[r1][c1].char !== board[r2][c2].char) return null;
+
+        // 0 轉折
+        if (isClearLine(r1, c1, r2, c2)) {
+          return [{ r: r1, c: c1 }, { r: r2, c: c2 }];
+        }
+
+        // 1 轉折
+        if (board[r1][c2] === null && isClearLine(r1, c1, r1, c2) && isClearLine(r1, c2, r2, c2)) {
+          return [{ r: r1, c: c1 }, { r: r1, c: c2 }, { r: r2, c: c2 }];
+        }
+        if (board[r2][c1] === null && isClearLine(r1, c1, r2, c1) && isClearLine(r2, c1, r2, c2)) {
+          return [{ r: r1, c: c1 }, { r: r2, c: c1 }, { r: r2, c: c2 }];
+        }
+
+        // 2 轉折：沿 r1 水平掃描
+        for (let c = 0; c <= COLS + 1; c++) {
+          if (c !== c1 && board[r1][c] === null && isClearLine(r1, c1, r1, c)) {
+            if (board[r2][c] === null && isClearLine(r1, c, r2, c) && isClearLine(r2, c, r2, c2)) {
+              return [{ r: r1, c: c1 }, { r: r1, c }, { r: r2, c }, { r: r2, c: c2 }];
+            }
+          }
+        }
+
+        // 2 轉折：沿 c1 垂直掃描
+        for (let r = 0; r <= ROWS + 1; r++) {
+          if (r !== r1 && board[r][c1] === null && isClearLine(r1, c1, r, c1)) {
+            if (board[r][c2] === null && isClearLine(r, c1, r, c2) && isClearLine(r, c2, r2, c2)) {
+              return [{ r: r1, c: c1 }, { r, c: c1 }, { r, c: c2 }, { r: r2, c: c2 }];
+            }
+          }
+        }
+
+        return null;
+      }
+
+      function showEnd(title, desc) {
+        const grid = document.getElementById("grid");
+        grid.style.display = "block";
+        grid.innerHTML = `
+          <div class="status-banner">
+            <h2>${title}</h2>
+            <p>${desc}</p>
+            <button class="btn btn-gold" style="margin-top: 16px;" onclick="LinkGame.init()">再玩一局</button>
+          </div>
+        `;
+      }
+
+      function render(hintKeys = []) {
+        const grid = document.getElementById("grid");
+        const remain = countRemaining();
+        document.getElementById("remainCount").textContent = remain;
+        document.getElementById("matchCount").textContent = matchCount;
+
+        if (remain === 0) {
+          clearInterval(timerId);
+          showEnd("🎉 恭喜通關！", `剩餘時間 ${document.getElementById("timer").textContent}，成功消除全部 ${matchCount} 對麻將牌！`);
+          return;
+        }
+
+        grid.style.display = "grid";
+        let html = "";
+        for (let r = 1; r <= ROWS; r++) {
+          for (let c = 1; c <= COLS; c++) {
+            const tile = board[r][c];
+            if (!tile) {
+              html += `<div class="link-cell"></div>`;
+            } else {
+              const isSelected = selected && selected.r === r && selected.c === c;
+              const isHinted = hintKeys.includes(`${r}-${c}`);
+              html += `
+                <div class="link-cell">
+                  <div
+                    class="link-tile ${tile.cls} ${isSelected ? "selected" : ""} ${isHinted ? "hinted" : ""}"
+                    onclick="LinkGame.select(${r}, ${c})"
+                  >${tile.char}</div>
+                </div>
+              `;
+            }
+          }
+        }
+        grid.innerHTML = html;
+      }
+
+      function select(r, c) {
+        if (busy || !board[r][c]) return;
+
+        if (selected && selected.r === r && selected.c === c) {
+          selected = null;
+          render();
+          return;
+        }
+
+        if (!selected) {
+          selected = { r, c };
+          render();
+          return;
+        }
+
+        const path = findPath(selected.r, selected.c, r, c);
+        if (path) {
+          busy = true;
+          const prev = { ...selected };
+          selected = null;
+          drawPath(path);
+          setTimeout(() => {
+            board[prev.r][prev.c] = null;
+            board[r][c] = null;
+            matchCount++;
+            clearCanvas();
+            busy = false;
+            render();
+          }, 260);
+        } else {
+          selected = { r, c };
+          render();
+        }
+      }
+
+      function findHintPair() {
+        const list = [];
+        for (let r = 1; r <= ROWS; r++) {
+          for (let c = 1; c <= COLS; c++) {
+            if (board[r][c]) list.push({ r, c });
+          }
+        }
+        for (let i = 0; i < list.length; i++) {
+          for (let j = i + 1; j < list.length; j++) {
+            const a = list[i], b = list[j];
+            if (findPath(a.r, a.c, b.r, b.c)) {
+              return [a, b];
+            }
+          }
+        }
+        return null;
+      }
+
+      function hint() {
+        const pair = findHintPair();
+        if (!pair) {
+          alert("目前沒有可連線的牌了，請點「重新洗牌」！");
+          return;
+        }
+        selected = null;
+        render([`${pair[0].r}-${pair[0].c}`, `${pair[1].r}-${pair[1].c}`]);
+      }
+
+      function shuffleRemaining() {
+        const positions = [];
+        const items = [];
+        for (let r = 1; r <= ROWS; r++) {
+          for (let c = 1; c <= COLS; c++) {
+            if (board[r][c]) {
+              positions.push({ r, c });
+              items.push(board[r][c]);
+            }
+          }
+        }
+        const mixed = shuffle(items);
+        positions.forEach((p, i) => {
+          board[p.r][p.c] = mixed[i];
+        });
+        selected = null;
+        clearCanvas();
+        render();
+      }
+
+      document.addEventListener("DOMContentLoaded", init);
+
+      return { init, select, hint, shuffleRemaining };
+    })();
+  </script>
+</body>
+</html>
