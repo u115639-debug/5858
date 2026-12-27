@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GameHub · 遊戲總大廳</title>
+  <link rel="stylesheet" href="./css/common.css" />
+</head>
+<body>
+  <!-- 共用資信：頂部導覽列（由 common.js 動態渲染） -->
+  <div id="topbar"></div>
+
+  <main class="mj-container">
+    <section class="hall-hero">
+      <div class="hall-badge">GAME HUB · 共用資信 v1.0</div>
+      <h1>遊戲總大廳</h1>
+      <p>
+        深翠綠絨布桌面搭配立體象牙白牌面，支援電腦與手機操作。所有遊戲皆共用對戰連線、帳號存檔、規則提示與即時聊天室。
+      </p>
+    </section>
+
+    <section class="hall-grid" aria-label="遊戲列表">
+      <!-- 遊戲 1：麻將館 -->
+      <article class="hall-card">
+        <div class="card-badge">熱門主打</div>
+        <div class="card-icon">🀅</div>
+        <h2>經典麻將館</h2>
+        <p>包含台灣 16 張、經典配對消除、麻將連連看，支援單人、人機與連線對戰。</p>
+        <div class="card-actions">
+          <button class="btn btn-gold" onclick="CommonBase.openMatchModal('經典麻將館')">進入遊戲</button>
+          <button class="btn btn-outline" onclick="CommonBase.openRulesModal('經典麻將館')">規則說明</button>
+        </div>
+      </article>
+
+      <!-- 預留擴充位 2 -->
+      <article class="hall-card card-disabled">
+        <div class="card-badge badge-muted">開發中</div>
+        <div class="card-icon">♟️</div>
+        <h2>益智棋類</h2>
+        <p>未來擴充遊戲模組，直接套用「共用資信」四大底座。</p>
+        <div class="card-actions">
+          <button class="btn btn-outline" disabled>敬請期待</button>
+        </div>
+      </article>
+
+      <!-- 預留擴充位 3 -->
+      <article class="hall-card card-disabled">
+        <div class="card-badge badge-muted">開發中</div>
+        <div class="card-icon">🃏</div>
+        <h2>經典撲克</h2>
+        <p>未來擴充遊戲模組，直接套用「共用資信」四大底座。</p>
+        <div class="card-actions">
+          <button class="btn btn-outline" disabled>敬請期待</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- 共用資信：彈窗與聊天室掛載點 -->
+  <div id="modal-root"></div>
+  <div id="chat-root"></div>
+
+  <script src="./js/common.js"></script>
+</body>
+</html>
