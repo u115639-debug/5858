@@ -254,3 +254,162 @@ const CommonBase = (() => {
     closeModal
   };
 })();
+// ===== Socket.IO 即時連線擴充模組 =====
+(function initRealtimeBase() {
+  let socket = null;
+  let onlineCount = 1;
+  let currentRoom = null;
+
+  function loadSocketScript(callback) {
+    if (window.io) {
+      callback();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "/socket.io/socket.io.js";
+    script.onload = callback;
+    script.onerror = () => console.warn("Socket.IO 客戶端載入失敗，請確認 server.js 已更新。");
+    document.head.appendChild(script);
+  }
+
+  function getPlayerName() {
+    try {
+      const saved = localStorage.getItem("gh_player_name");
+      if (saved) return saved;
+    } catch (e) {}
+    return "玩家" + Math.floor(100 + Math.random() * 900);
+  }
+
+  function ensureChatPanel() {
+    if (document.getElementById("rt-chat-panel")) return;
+    const panel = document.createElement("div");
+    panel.id = "rt-chat-panel";
+    panel.style.cssText = `
+      position: fixed;
+      right: 20px;
+      bottom: 80px;
+      width: 310px;
+      max-width: calc(100vw - 40px);
+      height: 380px;
+      background: rgba(11, 36, 25, 0.96);
+      border: 1px solid var(--border-gold, rgba(212, 175, 55, 0.45));
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 9999;
+      backdrop-filter: blur(10px);
+      color: #f5f5f0;
+      font-family: inherit;
+    `;
+    panel.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:rgba(212,175,55,0.14); border-bottom:1px solid rgba(212,175,55,0.3);">
+        <div style="font-weight:700; color:#f0d878;">💬 全站即時聊天室</div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span id="rt-online-badge" style="font-size:0.8rem; color:#4ade80;">● 1 人在線</span>
+          <button id="rt-chat-close" style="background:none; border:none; color:#f5f5f0; font-size:1.1rem; cursor:pointer;">✕</button>
+        </div>
+      </div>
+      <div id="rt-chat-messages" style="flex:1; padding:10px 12px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; font-size:0.9rem;"></div>
+      <div style="display:flex; gap:6px; padding:10px; border-top:1px solid rgba(212,175,55,0.25);">
+        <input id="rt-chat-input" type="text" placeholder="輸入訊息..." maxlength="200"
+          style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid rgba(212,175,55,0.4); background:rgba(0,0,0,0.25); color:#fff; outline:none;" />
+        <button id="rt-chat-send" class="btn btn-gold" style="padding:6px 12px; font-size:0.88rem;">送出</button>
+      </div>
+    `;
+    document.body.appendChild(panel);
+
+    document.getElementById("rt-chat-close").onclick = () => {
+      panel.style.display = "none";
+    };
+
+    const sendMsg = () => {
+      const input = document.getElementById("rt-chat-input");
+      const text = input.value.trim();
+      if (!text || !socket) return;
+      socket.emit("chat_message", { name: getPlayerName(), text });
+      input.value = "";
+    };
+
+    document.getElementById("rt-chat-send").onclick = sendMsg;
+    document.getElementById("rt-chat-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendMsg();
+    });
+  }
+
+  function appendMessage(msg) {
+    const box = document.getElementById("rt-chat-messages");
+    if (!box) return;
+    const item = document.createElement("div");
+    item.style.cssText = "background:rgba(255,255,255,0.06); padding:6px 10px; border-radius:8px; line-height:1.4;";
+    item.innerHTML = `
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#f0d878; margin-bottom:2px;">
+        <span>${msg.name}</span>
+        <span style="opacity:0.7;">${msg.time || ""}</span>
+      </div>
+      <div style="word-break:break-word;">${msg.text}</div>
+    `;
+    box.appendChild(item);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function hookFloatingChatButton() {
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("button, a");
+      if (!btn) return;
+      if (btn.textContent && btn.textContent.includes("聊天室") && btn.id !== "rt-chat-close") {
+        ensureChatPanel();
+        const panel = document.getElementById("rt-chat-panel");
+        panel.style.display = panel.style.display === "flex" ? "none" : "flex";
+      }
+    });
+  }
+
+  loadSocketScript(() => {
+    socket = window.io();
+
+    socket.on("online_count", (count) => {
+      onlineCount = count;
+      const badge = document.getElementById("rt-online-badge");
+      if (badge) badge.textContent = `● ${count} 人在線`;
+    });
+
+    socket.on("chat_history", (history) => {
+      ensureChatPanel();
+      const box = document.getElementById("rt-chat-messages");
+      if (box) box.innerHTML = "";
+      (history || []).forEach(appendMessage);
+    });
+
+    socket.on("chat_message", (msg) => {
+      ensureChatPanel();
+      appendMessage(msg);
+    });
+
+    socket.on("room_joined", (room) => {
+      currentRoom = room;
+      alert(`已進入房間：${room.id}（目前人數：${room.players.length}）`);
+    });
+
+    socket.on("room_error", (err) => alert(err));
+
+    window.GameHubRT = {
+      getSocket: () => socket,
+      getOnlineCount: () => onlineCount,
+      getCurrentRoom: () => currentRoom,
+      createRoom: (game) => socket.emit("create_room", { game, name: getPlayerName() }),
+      joinRoom: (roomId) => socket.emit("join_room", { roomId, name: getPlayerName() }),
+      sendAction: (action, payload) => {
+        if (currentRoom) {
+          socket.emit("game_action", { roomId: currentRoom.id, action, payload });
+        }
+      }
+    };
+  });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    ensureChatPanel();
+    hookFloatingChatButton();
+  });
+})();
