@@ -354,62 +354,19 @@ const CommonBase = (() => {
     box.scrollTop = box.scrollHeight;
   }
 
-  function hookFloatingChatButton() {
+function hookFloatingChatButton() {
+    const oldChat = document.getElementById("chat-root");
+    if (oldChat) oldChat.style.display = "none";
+
     document.addEventListener("click", (e) => {
       const btn = e.target.closest("button, a");
       if (!btn) return;
       if (btn.textContent && btn.textContent.includes("聊天室") && btn.id !== "rt-chat-close") {
+        e.preventDefault();
+        e.stopPropagation();
         ensureChatPanel();
         const panel = document.getElementById("rt-chat-panel");
         panel.style.display = panel.style.display === "flex" ? "none" : "flex";
       }
-    });
+    }, true);
   }
-
-  loadSocketScript(() => {
-    socket = window.io();
-
-    socket.on("online_count", (count) => {
-      onlineCount = count;
-      const badge = document.getElementById("rt-online-badge");
-      if (badge) badge.textContent = `● ${count} 人在線`;
-    });
-
-    socket.on("chat_history", (history) => {
-      ensureChatPanel();
-      const box = document.getElementById("rt-chat-messages");
-      if (box) box.innerHTML = "";
-      (history || []).forEach(appendMessage);
-    });
-
-    socket.on("chat_message", (msg) => {
-      ensureChatPanel();
-      appendMessage(msg);
-    });
-
-    socket.on("room_joined", (room) => {
-      currentRoom = room;
-      alert(`已進入房間：${room.id}（目前人數：${room.players.length}）`);
-    });
-
-    socket.on("room_error", (err) => alert(err));
-
-    window.GameHubRT = {
-      getSocket: () => socket,
-      getOnlineCount: () => onlineCount,
-      getCurrentRoom: () => currentRoom,
-      createRoom: (game) => socket.emit("create_room", { game, name: getPlayerName() }),
-      joinRoom: (roomId) => socket.emit("join_room", { roomId, name: getPlayerName() }),
-      sendAction: (action, payload) => {
-        if (currentRoom) {
-          socket.emit("game_action", { roomId: currentRoom.id, action, payload });
-        }
-      }
-    };
-  });
-
-  document.addEventListener("DOMContentLoaded", () => {
-    ensureChatPanel();
-    hookFloatingChatButton();
-  });
-})();
