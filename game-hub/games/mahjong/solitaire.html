@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>經典配對消除 · 經典麻將館</title>
+  <link rel="stylesheet" href="../../css/common.css" />
+  <style>
+    .game-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-bottom: 20px;
+    }
+
+    .game-stats {
+      display: flex;
+      gap: 18px;
+      font-size: 0.95rem;
+      color: var(--gold-light);
+      font-weight: 600;
+    }
+
+    .game-stats span b {
+      color: var(--text-main);
+    }
+
+    .board-wrapper {
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(11, 36, 25, 0.7);
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    .mahjong-board {
+      position: relative;
+      width: 560px;
+      height: 360px;
+      flex-shrink: 0;
+    }
+
+    .tile {
+      position: absolute;
+      width: 56px;
+      height: 76px;
+      background: linear-gradient(145deg, #fffdf5, #e8e0cc);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.3rem;
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+      border: 1px solid #c9be9f;
+      box-shadow:
+        -2px 3px 0 #1b4d38,
+        -4px 6px 0 #0f2f21,
+        -5px 8px 10px rgba(0, 0, 0, 0.45);
+      transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+    }
+
+    .tile.blocked {
+      filter: brightness(0.72);
+      cursor: not-allowed;
+    }
+
+    .tile:not(.blocked):hover {
+      transform: translateY(-4px);
+    }
+
+    .tile.selected {
+      transform: translateY(-6px);
+      outline: 3px solid var(--gold-light);
+      box-shadow:
+        0 0 16px rgba(240, 216, 120, 0.8),
+        -2px 5px 0 #1b4d38,
+        -4px 8px 0 #0f2f21;
+    }
+
+    .tile.hinted {
+      outline: 3px solid #4ade80;
+      animation: pulse 0.8s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+
+    .tile-red { color: #c82333; }
+    .tile-green { color: #198754; }
+    .tile-blue { color: #0d6efd; }
+    .tile-dark { color: #222; }
+
+    .win-banner {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--gold-light);
+    }
+
+    .win-banner h2 {
+      font-size: 2rem;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div id="topbar"></div>
+
+  <main class="mj-container">
+    <div style="margin-bottom: 16px;">
+      <a href="./index.html" class="btn btn-outline" style="text-decoration: none; display: inline-block;">
+        ← 返回經典麻將館
+      </a>
+    </div>
+
+    <div class="game-toolbar">
+      <div class="game-stats">
+        <span>剩餘牌數：<b id="remainCount">0</b></span>
+        <span>時間：<b id="timer">00:00</b></span>
+        <span>配對：<b id="matchCount">0</b></span>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="btn btn-outline" onclick="SolitaireGame.hint()">💡 提示</button>
+        <button class="btn btn-outline" onclick="SolitaireGame.shuffleRemaining()">🔀 重新洗牌</button>
+        <button class="btn btn-gold" onclick="SolitaireGame.init()">🔄 新的一局</button>
+      </div>
+    </div>
+
+    <div class="board-wrapper">
+      <div id="board" class="mahjong-board"></div>
+    </div>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="chat-root"></div>
+
+  <script src="../../js/common.js"></script>
+  <script>
+    const SolitaireGame = (() => {
+      const TILE_TYPES = [
+        { char: "🀇", cls: "tile-red" }, { char: "🀈", cls: "tile-red" }, { char: "🀉", cls: "tile-red" },
+        { char: "🀊", cls: "tile-red" }, { char: "🀋", cls: "tile-red" }, { char: "🀌", cls: "tile-red" },
+        { char: "🀐", cls: "tile-green" }, { char: "🀑", cls: "tile-green" }, { char: "🀒", cls: "tile-green" },
+        { char: "🀙", cls: "tile-blue" }, { char: "🀚", cls: "tile-blue" }, { char: "🀛", cls: "tile-blue" },
+        { char: "🀀", cls: "tile-dark" }, { char: "🀁", cls: "tile-dark" }, { char: "🀂", cls: "tile-dark" },
+        { char: "🀃", cls: "tile-dark" }, { char: "🀄", cls: "tile-red" }, { char: "🀅", cls: "tile-green" },
+        { char: "🀆", cls: "tile-blue" }
+      ];
+
+      // 簡易雙層金字塔牌型（共 36 張 = 18 對）
+      const LAYOUT = [
+        // 底層 (z=0)：6 x 4 = 24 張
+        ...Array.from({ length: 4 }, (_, r) =>
+          Array.from({ length: 6 }, (_, c) => ({ x: c + 1, y: r, z: 0 }))
+        ).flat(),
+        // 第二層 (z=1)：4 x 2 = 8 張
+        ...Array.from({ length: 2 }, (_, r) =>
+          Array.from({ length: 4 }, (_, c) => ({ x: c + 2, y: r + 1, z: 1 }))
+        ).flat(),
+        // 頂層 (z=2)：2 x 2 = 4 張
+        { x: 3, y: 1, z: 2 }, { x: 4, y: 1, z: 2 },
+        { x: 3, y: 2, z: 2 }, { x: 4, y: 2, z: 2 }
+      ];
+
+      const TILE_W = 58;
+      const TILE_H = 78;
+      const Z_OFFSET_X = 6;
+      const Z_OFFSET_Y = -8;
+
+      let tiles = [];
+      let selectedId = null;
+      let matchCount = 0;
+      let seconds = 0;
+      let timerId = null;
+
+      function shuffle(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function init() {
+        clearInterval(timerId);
+        seconds = 0;
+        matchCount = 0;
+        selectedId = null;
+        updateTimerText();
+
+        const pairCount = LAYOUT.length / 2;
+        const chosenTypes = shuffle(TILE_TYPES).slice(0, pairCount);
+        const deck = shuffle([...chosenTypes, ...chosenTypes]);
+
+        tiles = LAYOUT.map((pos, idx) => ({
+          id: idx,
+          ...pos,
+          type: deck[idx],
+          removed: false
+        }));
+
+        timerId = setInterval(() => {
+          seconds++;
+          updateTimerText();
+        }, 1000);
+
+        render();
+      }
+
+      function updateTimerText() {
+        const m = String(Math.floor(seconds / 60)).padStart(2, "0");
+        const s = String(seconds % 60).padStart(2, "0");
+        document.getElementById("timer").textContent = `${m}:${s}`;
+      }
+
+      function isBlocked(tile) {
+        if (tile.removed) return true;
+        // 上方是否有牌壓住
+        const hasTop = tiles.some(t => !t.removed && t.z === tile.z + 1 && t.x === tile.x && t.y === tile.y);
+        if (hasTop) return true;
+        // 左右是否同時被擋住
+        const hasLeft = tiles.some(t => !t.removed && t.z === tile.z && t.y === tile.y && t.x === tile.x - 1);
+        const hasRight = tiles.some(t => !t.removed && t.z === tile.z && t.y === tile.y && t.x === tile.x + 1);
+        return hasLeft && hasRight;
+      }
+
+      function render(hintIds = []) {
+        const board = document.getElementById("board");
+        const remain = tiles.filter(t => !t.removed);
+        document.getElementById("remainCount").textContent = remain.length;
+        document.getElementById("matchCount").textContent = matchCount;
+
+        if (remain.length === 0) {
+          clearInterval(timerId);
+          board.innerHTML = `
+            <div class="win-banner">
+              <h2>🎉 恭喜通關！</h2>
+              <p>總耗時：${document.getElementById("timer").textContent}，成功消除 ${matchCount} 對麻將牌！</p>
+              <button class="btn btn-gold" style="margin-top: 16px;" onclick="SolitaireGame.init()">再玩一局</button>
+            </div>
+          `;
+          return;
+        }
+
+        const sorted = [...remain].sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
+        board.innerHTML = sorted.map(t => {
+          const blocked = isBlocked(t);
+          const isSelected = t.id === selectedId;
+          const isHinted = hintIds.includes(t.id);
+          const left = 40 + t.x * TILE_W + t.z * Z_OFFSET_X;
+          const top = 30 + t.y * TILE_H + t.z * Z_OFFSET_Y;
+          return `
+            <div
+              class="tile ${t.type.cls} ${blocked ? "blocked" : ""} ${isSelected ? "selected" : ""} ${isHinted ? "hinted" : ""}"
+              style="left:${left}px; top:${top}px; z-index:${t.z * 10 + t.y};"
+              onclick="SolitaireGame.selectTile(${t.id})"
+            >${t.type.char}</div>
+          `;
+        }).join("");
+      }
+
+      function selectTile(id) {
+        const tile = tiles.find(t => t.id === id);
+        if (!tile || isBlocked(tile)) return;
+
+        if (selectedId === id) {
+          selectedId = null;
+          render();
+          return;
+        }
+
+        if (selectedId === null) {
+          selectedId = id;
+          render();
+          return;
+        }
+
+        const prev = tiles.find(t => t.id === selectedId);
+        if (prev && prev.type.char === tile.type.char) {
+          prev.removed = true;
+          tile.removed = true;
+          selectedId = null;
+          matchCount++;
+          render();
+        } else {
+          selectedId = id;
+          render();
+        }
+      }
+
+      function findPair() {
+        const free = tiles.filter(t => !t.removed && !isBlocked(t));
+        for (let i = 0; i < free.length; i++) {
+          for (let j = i + 1; j < free.length; j++) {
+            if (free[i].type.char === free[j].type.char) {
+              return [free[i].id, free[j].id];
+            }
+          }
+        }
+        return null;
+      }
+
+      function hint() {
+        const pair = findPair();
+        if (!pair) {
+          alert("目前沒有可配對的牌了，請點「重新洗牌」！");
+          return;
+        }
+        selectedId = null;
+        render(pair);
+      }
+
+      function shuffleRemaining() {
+        const remain = tiles.filter(t => !t.removed);
+        const shuffledTypes = shuffle(remain.map(t => t.type));
+        remain.forEach((t, idx) => {
+          t.type = shuffledTypes[idx];
+        });
+        selectedId = null;
+        render();
+      }
+
+      document.addEventListener("DOMContentLoaded", init);
+
+      return { init, selectTile, hint, shuffleRemaining };
+    })();
+  </script>
+</body>
+</html>
