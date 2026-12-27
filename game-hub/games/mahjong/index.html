@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>經典麻將館 · GameHub</title>
+  <!-- 引用上兩層的共用樣式 -->
+  <link rel="stylesheet" href="../../css/common.css" />
+</head>
+<body>
+  <!-- 共用資信：頂部導覽列 -->
+  <div id="topbar"></div>
+
+  <main class="mj-container">
+    <div style="margin-bottom: 20px;">
+      <a href="../../index.html" class="btn btn-outline" style="text-decoration: none; display: inline-block;">
+        ← 返回遊戲總大廳
+      </a>
+    </div>
+
+    <section class="hall-hero">
+      <div class="hall-badge">CLASSIC MAHJONG HALL</div>
+      <h1>經典麻將館</h1>
+      <p>
+        深翠綠絨布桌面搭配立體象牙白牌面，支援電腦與手機操作。請選擇你想玩的麻將模式，所有戰績與設定皆共用平台底座。
+      </p>
+    </section>
+
+    <section class="hall-grid" aria-label="麻將遊戲模式列表">
+      <!-- 模式 1：經典配對消除 -->
+      <article class="hall-card">
+        <div class="card-badge">單人推薦</div>
+        <div class="card-icon">🀄</div>
+        <h2>經典配對消除</h2>
+        <p>經典上海麻將（Solitaire）玩法，找出左右未被擋住的相同牌面進行消除。</p>
+        <div class="card-actions">
+          <button class="btn btn-gold" onclick="CommonBase.openMatchModal('經典配對消除')">開始遊戲</button>
+          <button class="btn btn-outline" onclick="CommonBase.openRulesModal('經典配對消除')">規則說明</button>
+        </div>
+      </article>
+
+      <!-- 模式 2：麻將連連看 -->
+      <article class="hall-card">
+        <div class="card-badge badge-muted">開發中</div>
+        <div class="card-icon">🀙</div>
+        <h2>麻將連連看</h2>
+        <p>在時間內用不超過兩次轉折的連線消除所有相同麻將牌，考驗眼力與手速。</p>
+        <div class="card-actions">
+          <button class="btn btn-outline" disabled>敬請期待</button>
+        </div>
+      </article>
+
+      <!-- 模式 3：台灣 16 張 -->
+      <article class="hall-card">
+        <div class="card-badge badge-muted">開發中</div>
+        <div class="card-icon">🀀</div>
+        <h2>台灣 16 張</h2>
+        <p>正宗台灣 16 張麻將，支援吃、碰、槓、胡，未來將開放 AI 人機與連線對戰。</p>
+        <div class="card-actions">
+          <button class="btn btn-outline" disabled>敬請期待</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- 共用資信：彈窗與聊天室掛載點 -->
+  <div id="modal-root"></div>
+  <div id="chat-root"></div>
+
+  <!-- 引用上兩層的共用核心模組 -->
+  <script src="../../js/common.js"></script>
+</body>
+</html>
