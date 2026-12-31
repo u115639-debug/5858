@@ -509,4 +509,508 @@
       el.className = `tile ${info.cls} ${extraCls}`;
       el.innerHTML = info.bot
         ? `<span>${info.top}</span><span style="font-size:0.75em">${info.bot}</span>`
-        :
+        : `<span style="font-size:1.3em">${info.top}</span>`;
+      return el;
+    }
+
+    // ===== 3. 胡牌、聽牌與吃牌判定 =====
+    function canWinHand(tiles) {
+      if (tiles.length % 3 !== 2) return false;
+      const counts = {};
+      for (const c of tiles) counts[c] = (counts[c] || 0) + 1;
+
+      function checkMelds(cnt) {
+        const keys = Object.keys(cnt).filter(k => cnt[k] > 0).sort((a, b) => tileOrder(a) - tileOrder(b));
+        if (keys.length === 0) return true;
+        const first = keys[0];
+        if (cnt[first] >= 3) {
+          cnt[first] -= 3;
+          if (checkMelds(cnt)) { cnt[first] += 3; return true; }
+          cnt[first] += 3;
+        }
+        if (first[0] !== "z") {
+          const n = parseInt(first[1], 10);
+          if (n <= 7) {
+            const k2 = `${first[0]}${n + 1}`, k3 = `${first[0]}${n + 2}`;
+            if ((cnt[k2] || 0) > 0 && (cnt[k3] || 0) > 0) {
+              cnt[first]--; cnt[k2]--; cnt[k3]--;
+              if (checkMelds(cnt)) { cnt[first]++; cnt[k2]++; cnt[k3]++; return true; }
+              cnt[first]++; cnt[k2]++; cnt[k3]++;
+            }
+          }
+        }
+        return false;
+      }
+
+      for (const k of Object.keys(counts)) {
+        if (counts[k] >= 2) {
+          counts[k] -= 2;
+          if (checkMelds(counts)) return true;
+          counts[k] += 2;
+        }
+      }
+      return false;
+    }
+
+    function getTenpaiTiles(hand) {
+      if (hand.length % 3 !== 1) return [];
+      const waits = [];
+      for (const t of ALL_TILE_TYPES) {
+        if (canWinHand([...hand, t])) waits.push(t);
+      }
+      return waits;
+    }
+
+    function getChowOptions(hand, tile) {
+      if (tile[0] === "z") return [];
+      const s = tile[0], n = parseInt(tile[1], 10);
+      const has = (x) => hand.includes(`${s}${x}`);
+      const opts = [];
+      if (n >= 3 && has(n - 2) && has(n - 1)) opts.push([`${s}${n - 2}`, `${s}${n - 1}`, tile]);
+      if (n >= 2 && n <= 8 && has(n - 1) && has(n + 1)) opts.push([`${s}${n - 1}`, tile, `${s}${n + 1}`]);
+      if (n <= 7 && has(n + 1) && has(n + 2)) opts.push([tile, `${s}${n + 1}`, `${s}${n + 2}`]);
+      return opts;
+    }
+
+    // ===== 4. 台灣麻將台數計算 =====
+    function isAllTriplets(handTiles, meldList) {
+      if (meldList.some(m => m.type === "chow")) return false;
+      const cnt = {};
+      handTiles.forEach(c => cnt[c] = (cnt[c] || 0) + 1);
+      let pairs = 0;
+      for (const k of Object.keys(cnt)) {
+        if (cnt[k] === 2) pairs++;
+        else if (cnt[k] !== 3) return false;
+      }
+      return pairs === 1;
+    }
+
+    function calculateFan(winner, isSelfDraw, winTile) {
+      const hand = hands[winner];
+      const mList = melds[winner];
+      const allTiles = [...hand, ...mList.flatMap(m => m.tiles)];
+      const fans = [];
+
+      const isMenqing = mList.every(m => m.type === "ankong");
+      if (winner === dealer) fans.push({ name: "莊家", val: 1 });
+      if (isMenqing && isSelfDraw) fans.push({ name: "門清自摸", val: 3 });
+      else {
+        if (isMenqing) fans.push({ name: "門清", val: 1 });
+        if (isSelfDraw) fans.push({ name: "自摸", val: 1 });
+      }
+
+      const suits = new Set(allTiles.filter(c => c[0] !== "z").map(c => c[0]));
+      const hasHonor = allTiles.some(c => c[0] === "z");
+      if (suits.size === 1 && !hasHonor) fans.push({ name: "清一色", val: 8 });
+      else if (suits.size === 1 && hasHonor) fans.push({ name: "混一色", val: 4 });
+
+      if (isAllTriplets(hand, mList)) fans.push({ name: "碰碰胡", val: 4 });
+
+      const dragons = ["z5", "z6", "z7"];
+      let dragonTriplets = 0, dragonPairs = 0;
+      dragons.forEach(d => {
+        const inMeld = mList.some(m => m.tiles[0] === d);
+        const cntInHand = hand.filter(c => c === d).length;
+        if (inMeld || cntInHand >= 3) dragonTriplets++;
+        else if (cntInHand === 2) dragonPairs++;
+      });
+      if (dragonTriplets === 3) fans.push({ name: "大三元", val: 8 });
+      else if (dragonTriplets === 2 && dragonPairs === 1) fans.push({ name: "小三元", val: 4 });
+      else if (dragonTriplets > 0) fans.push({ name: `三元牌刻子 ×${dragonTriplets}`, val: dragonTriplets });
+
+      if (fans.length === 0) fans.push({ name: "平胡 / 雞胡", val: 0 });
+      const totalFan = fans.reduce((s, f) => s + f.val, 0);
+      return { fans, totalFan };
+    }
+
+    // ===== 5. 聰明版 AI 選牌 =====
+    function aiPickDiscard(hand) {
+      const cnt = {};
+      hand.forEach(c => cnt[c] = (cnt[c] || 0) + 1);
+      let worstIdx = 0;
+      let worstScore = Infinity;
+
+      hand.forEach((c, idx) => {
+        let score = 0;
+        const n = parseInt(c[1], 10);
+        if (cnt[c] >= 3) score += 30;
+        else if (cnt[c] === 2) score += 16;
+
+        if (c[0] !== "z") {
+          const s = c[0];
+          const near = (d) => (cnt[`${s}${n + d}`] || 0) > 0;
+          if (near(-1)) score += 10;
+          if (near(1)) score += 10;
+          if (near(-2)) score += 5;
+          if (near(2)) score += 5;
+          if (n === 1 || n === 9) score -= 2;
+        } else {
+          score -= 5;
+        }
+        score += Math.random() * 1.5;
+        if (score < worstScore) {
+          worstScore = score;
+          worstIdx = idx;
+        }
+      });
+      return worstIdx;
+    }
+
+    // ===== 6. 畫面渲染 =====
+    function render() {
+      document.getElementById("wall-count").textContent = wall.length;
+      document.getElementById("turn-label").textContent = gameOver ? "本局結束" : NAMES[turn];
+
+      for (let i = 0; i < 4; i++) {
+        document.getElementById(`sc-${i}`).textContent = scores[i];
+        document.getElementById(`d-${i}`).style.display = dealer === i ? "inline-block" : "none";
+        document.getElementById(`p-${i}`).classList.toggle("active", !gameOver && turn === i);
+        if (i > 0) document.getElementById(`cnt-${i}`).textContent = `${hands[i].length}張`;
+      }
+
+      const riverEl = document.getElementById("river");
+      riverEl.innerHTML = "";
+      river.forEach((item, idx) => {
+        const extra = idx === river.length - 1 ? "small river-new" : "small";
+        riverEl.appendChild(createTileEl(item.tile, extra));
+      });
+      riverEl.scrollTop = riverEl.scrollHeight;
+
+      const meldEl = document.getElementById("my-melds");
+      meldEl.innerHTML = "";
+      melds[0].forEach(m => {
+        const g = document.createElement("div");
+        g.className = "meld-group";
+        m.tiles.forEach((c, idx) => {
+          if (m.type === "ankong" && (idx === 0 || idx === 3)) {
+            g.appendChild(createTileEl(c, "small concealed"));
+          } else {
+            g.appendChild(createTileEl(c, "small"));
+          }
+        });
+        meldEl.appendChild(g);
+      });
+
+      const handEl = document.getElementById("my-hand");
+      handEl.innerHTML = "";
+      hands[0].forEach((c, idx) => {
+        const isDrawn = canDiscard && idx === hands[0].length - 1;
+        const el = createTileEl(c, `hand ${isDrawn ? "drawn" : ""}`);
+        el.onclick = () => {
+          if (canDiscard && !gameOver && !pendingClaim) playerDiscard(idx);
+        };
+        handEl.appendChild(el);
+      });
+
+      const tenpaiBox = document.getElementById("tenpai-box");
+      const waits = getTenpaiTiles(hands[0]);
+      if (waits.length > 0 && !gameOver) {
+        tenpaiBox.style.display = "flex";
+        tenpaiBox.innerHTML = `<span>聽牌：</span>` + waits.map(w => createTileEl(w, "mini").outerHTML).join("");
+      } else {
+        tenpaiBox.style.display = "none";
+      }
+    }
+
+    function setNotice(msg) { document.getElementById("notice").textContent = msg; }
+    function setActions(buttons) {
+      const bar = document.getElementById("action-bar");
+      bar.innerHTML = "";
+      buttons.forEach(({ label, onClick, primary }) => {
+        const b = document.createElement("button");
+        b.className = `btn ${primary ? "btn-primary" : ""}`;
+        b.textContent = label;
+        b.onclick = onClick;
+        bar.appendChild(b);
+      });
+    }
+    function closeModal() { document.getElementById("result-modal").style.display = "none"; }
+
+    // ===== 7. 遊戲流程 =====
+    function startGame() {
+      if (aiTimer) clearTimeout(aiTimer);
+      wall = buildWall();
+      hands = [[], [], [], []];
+      melds = [[], [], [], []];
+      river = [];
+      gameOver = false;
+      pendingClaim = null;
+      setActions([]);
+
+      for (let i = 0; i < 4; i++) {
+        for (let k = 0; k < 16; k++) hands[i].push(wall.pop());
+        sortHand(hands[i]);
+      }
+
+      turn = dealer;
+      drawForTurn(turn);
+    }
+
+    function checkSelfActions() {
+      const btns = [];
+      if (canWinHand(hands[0])) {
+        btns.push({
+          label: "自摸！",
+          primary: true,
+          onClick: () => finishWin(0, true, null, hands[0][hands[0].length - 1])
+        });
+      }
+      const cnt = {};
+      hands[0].forEach(c => cnt[c] = (cnt[c] || 0) + 1);
+      Object.keys(cnt).forEach(code => {
+        if (cnt[code] === 4) {
+          btns.push({
+            label: `暗槓 ${tileName(code)}`,
+            onClick: () => doAnKong(code)
+          });
+        }
+      });
+      melds[0].forEach((m, mIdx) => {
+        if (m.type === "pong" && hands[0].includes(m.tiles[0])) {
+          const code = m.tiles[0];
+          btns.push({
+            label: `加槓 ${tileName(code)}`,
+            onClick: () => doAddKong(mIdx, code)
+          });
+        }
+      });
+
+      if (btns.length > 0) {
+        btns.push({ label: "過", onClick: () => setActions([]) });
+        setActions(btns);
+        setNotice("你可以執行操作，或直接點擊手牌打出。");
+      }
+    }
+
+    function doAnKong(code) {
+      sfxAction();
+      setActions([]);
+      hands[0] = hands[0].filter(c => c !== code);
+      melds[0].push({ type: "ankong", tiles: [code, code, code, code] });
+      setNotice(`暗槓 ${tileName(code)}！補摸一張牌。`);
+      drawForTurn(0);
+    }
+
+    function doAddKong(mIdx, code) {
+      sfxAction();
+      setActions([]);
+      const i = hands[0].indexOf(code);
+      if (i !== -1) hands[0].splice(i, 1);
+      melds[0][mIdx].type = "kong";
+      melds[0][mIdx].tiles.push(code);
+      setNotice(`加槓 ${tileName(code)}！補摸一張牌。`);
+      drawForTurn(0);
+    }
+
+    function playerDiscard(idx) {
+      const tile = hands[0].splice(idx, 1)[0];
+      sortHand(hands[0]);
+      canDiscard = false;
+      setActions([]);
+      sfxDiscard();
+      handleDiscard(0, tile);
+    }
+
+    function drawForTurn(player) {
+      if (gameOver) return;
+      if (wall.length === 0) {
+        gameOver = true;
+        dealer = (dealer + 1) % 4;
+        setNotice(`牌山摸完了，本局流局！下一局換 ${NAMES[dealer]} 做莊。`);
+        setActions([
+          { label: "再來一局", primary: true, onClick: () => startGame() }
+        ]);
+        render();
+        document.getElementById("modal-title").textContent = "本局流局！";
+        document.getElementById("modal-body").innerHTML =
+          `<div style="text-align:center; padding:8px 0;">牌山已摸完，無人胡牌，籌碼不變。<br>下一局輪到 <strong>${NAMES[dealer]}</strong> 做莊。</div>`;
+        document.getElementById("result-modal").style.display = "flex";
+        return;
+      }
+      const tile = wall.pop();
+      hands[player].push(tile);
+
+      if (player === 0) {
+        canDiscard = true;
+        render();
+        setNotice("輪到你了，請選擇一張牌打出。");
+        checkSelfActions();
+      } else {
+        render();
+        if (canWinHand(hands[player])) {
+          finishWin(player, true, null, tile);
+          return;
+        }
+        aiTimer = setTimeout(() => {
+          const dropIdx = aiPickDiscard(hands[player]);
+          const dropped = hands[player].splice(dropIdx, 1)[0];
+          sortHand(hands[player]);
+          sfxDiscard();
+          handleDiscard(player, dropped);
+        }, 550);
+      }
+    }
+
+    function handleDiscard(from, tile) {
+      river.push({ from, tile });
+      render();
+
+      // 檢查其他電腦 AI 是否可以胡這張牌（放槍）
+      for (let i = 1; i <= 3; i++) {
+        if (i !== from && canWinHand([...hands[i], tile])) {
+          hands[i].push(tile);
+          finishWin(i, false, from, tile);
+          return;
+        }
+      }
+
+      // 檢查玩家是否可以胡 / 碰 / 槓 / 吃
+      if (from !== 0) {
+        const count = hands[0].filter(c => c === tile).length;
+        const canHu = canWinHand([...hands[0], tile]);
+        const canPong = count >= 2;
+        const canKong = count >= 3;
+        const chowOpts = from === 3 ? getChowOptions(hands[0], tile) : [];
+
+        if (canHu || canPong || canKong || chowOpts.length > 0) {
+          pendingClaim = { from, tile };
+          const btns = [];
+          if (canHu) btns.push({
+            label: "胡！",
+            primary: true,
+            onClick: () => {
+              hands[0].push(tile);
+              pendingClaim = null;
+              finishWin(0, false, from, tile);
+            }
+          });
+          if (canPong) btns.push({
+            label: "碰",
+            primary: !canHu,
+            onClick: () => claimPong(tile)
+          });
+          if (canKong) btns.push({
+            label: "槓",
+            onClick: () => claimKong(tile)
+          });
+          chowOpts.forEach(opt => {
+            const label = opt.map(tileName).join("");
+            btns.push({
+              label: `吃 ${label}`,
+              onClick: () => claimChow(opt, tile)
+            });
+          });
+          btns.push({
+            label: "過",
+            onClick: () => {
+              pendingClaim = null;
+              setActions([]);
+              turn = (from + 1) % 4;
+              drawForTurn(turn);
+            }
+          });
+          setNotice(`${NAMES[from]} 打出了「${tileName(tile)}」，要操作嗎？`);
+          setActions(btns);
+          return;
+        }
+      }
+
+      turn = (from + 1) % 4;
+      aiTimer = setTimeout(() => drawForTurn(turn), 420);
+    }
+
+    function claimChow(opt, tile) {
+      sfxAction();
+      pendingClaim = null;
+      setActions([]);
+      let skipped = false;
+      opt.forEach(c => {
+        if (c === tile && !skipped) { skipped = true; return; }
+        const i = hands[0].indexOf(c);
+        if (i !== -1) hands[0].splice(i, 1);
+      });
+      river.pop();
+      melds[0].push({ type: "chow", tiles: opt });
+      turn = 0;
+      canDiscard = true;
+      setNotice("吃牌成功！請打出一張牌。");
+      render();
+    }
+
+    function claimPong(tile) {
+      sfxAction();
+      pendingClaim = null;
+      setActions([]);
+      for (let k = 0; k < 2; k++) {
+        const i = hands[0].indexOf(tile);
+        if (i !== -1) hands[0].splice(i, 1);
+      }
+      river.pop();
+      melds[0].push({ type: "pong", tiles: [tile, tile, tile] });
+      turn = 0;
+      canDiscard = true;
+      setNotice("碰牌成功！請打出一張牌。");
+      render();
+    }
+
+    function claimKong(tile) {
+      sfxAction();
+      pendingClaim = null;
+      setActions([]);
+      for (let k = 0; k < 3; k++) {
+        const i = hands[0].indexOf(tile);
+        if (i !== -1) hands[0].splice(i, 1);
+      }
+      river.pop();
+      melds[0].push({ type: "kong", tiles: [tile, tile, tile, tile] });
+      turn = 0;
+      setNotice("槓牌成功！補摸一張牌。");
+      drawForTurn(0);
+    }
+
+    function finishWin(winner, isSelfDraw, loser, winTile) {
+      sfxWin();
+      gameOver = true;
+      canDiscard = false;
+      setActions([
+        { label: "再來一局", primary: true, onClick: () => startGame() }
+      ]);
+
+      const base = parseInt(document.getElementById("base-input").value, 10) || 0;
+      const fanPrice = parseInt(document.getElementById("fan-input").value, 10) || 0;
+      const { fans, totalFan } = calculateFan(winner, isSelfDraw, winTile);
+      const unitPay = base + totalFan * fanPrice;
+
+      let summary = "";
+      if (isSelfDraw) {
+        for (let i = 0; i < 4; i++) {
+          if (i !== winner) {
+            scores[i] -= unitPay;
+            scores[winner] += unitPay;
+          }
+        }
+        summary = `三家各付 ${unitPay}，共贏 +${unitPay * 3}`;
+      } else {
+        scores[loser] -= unitPay;
+        scores[winner] += unitPay;
+        summary = `${NAMES[loser]} 放槍付 ${unitPay}`;
+      }
+
+      dealer = (winner === dealer) ? dealer : (dealer + 1) % 4;
+      setNotice(`🎉 ${NAMES[winner]} ${isSelfDraw ? "自摸" : "胡牌"}！(${totalFan} 台)`);
+      render();
+
+      document.getElementById("modal-title").textContent = `🎉 ${NAMES[winner]} ${isSelfDraw ? "自摸胡牌！" : "胡牌！"}`;
+      const body = document.getElementById("modal-body");
+      body.innerHTML =
+        fans.map(f => `<div class="fan-item"><span>${f.name}</span><span>${f.val} 台</span></div>`).join("") +
+        `<div class="total-line"><span>合計台數</span><span>${totalFan} 台</span></div>` +
+        `<div class="total-line"><span>底 ${base} / 台 ${fanPrice}</span><span>${summary}</span></div>`;
+      document.getElementById("result-modal").style.display = "flex";
+    }
+
+    startGame();
+  </script>
+  <script src="../../js/common.js"></script>
+</body>
+</html>
